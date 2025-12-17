@@ -161,3 +161,108 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         profile.save()
         
         return instance
+
+
+# ==================== YANGI QISMLAR ====================
+
+class ChangePasswordSerializer(serializers.Serializer):
+    """Serializer for changing password"""
+    
+    old_password = serializers.CharField(
+        required=True,
+        write_only=True,
+        style={'input_type': 'password'}
+    )
+    new_password = serializers.CharField(
+        required=True,
+        write_only=True,
+        validators=[validate_password],
+        style={'input_type': 'password'}
+    )
+    new_password_confirm = serializers.CharField(
+        required=True,
+        write_only=True,
+        style={'input_type': 'password'}
+    )
+    
+    def validate_old_password(self, value):
+        """Validate old password"""
+        user = self.context['request'].user
+        if not user.check_password(value):
+            raise serializers.ValidationError("Eski parol noto'g'ri.")
+        return value
+    
+    def validate(self, attrs):
+        """Validate new password confirmation"""
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError({
+                "new_password": "Yangi parollar mos kelmadi."
+            })
+        return attrs
+    
+    def save(self, **kwargs):
+        """Change the password"""
+        user = self.context['request'].user
+        user.set_password(self.validated_data['new_password'])
+        user.save()
+        return user
+
+
+class PasswordResetRequestSerializer(serializers.Serializer):
+    """Serializer for requesting password reset"""
+    
+    phone = serializers.CharField(required=True)
+    
+    def validate_phone(self, value):
+        """Validate phone exists"""
+        try:
+            user = User.objects.get(phone=value)
+        except User.DoesNotExist:
+            raise serializers.ValidationError("Bu telefon raqami ro'yxatdan o'tmagan.")
+        return value
+
+
+class PasswordResetConfirmSerializer(serializers.Serializer):
+    """Serializer for confirming password reset"""
+    
+    phone = serializers.CharField(required=True)
+    otp_code = serializers.CharField(required=True, max_length=6)
+    new_password = serializers.CharField(
+        required=True,
+        write_only=True,
+        validators=[validate_password],
+        style={'input_type': 'password'}
+    )
+    new_password_confirm = serializers.CharField(
+        required=True,
+        write_only=True,
+        style={'input_type': 'password'}
+    )
+    
+    def validate(self, attrs):
+        """Validate password confirmation"""
+        if attrs['new_password'] != attrs['new_password_confirm']:
+            raise serializers.ValidationError({
+                "new_password": "Parollar mos kelmadi."
+            })
+        return attrs
+
+
+class LogoutSerializer(serializers.Serializer):
+    """Serializer for logout"""
+    
+    refresh = serializers.CharField(required=True)
+    
+    def validate(self, attrs):
+        """Validate refresh token"""
+        self.token = attrs['refresh']
+        return attrs
+    
+    def save(self, **kwargs):
+        """Blacklist the refresh token"""
+        try:
+            from rest_framework_simplejwt.tokens import RefreshToken
+            token = RefreshToken(self.token)
+            token.blacklist()
+        except Exception as e:
+            raise serializers.ValidationError("Token noto'g'ri yoki muddati o'tgan.")
